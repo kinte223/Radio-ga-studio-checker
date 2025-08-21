@@ -1,3 +1,9 @@
+git init
+git add README.md
+git commit -m "first commit"
+git branch -M main
+git remote add origin https://github.com/kinte223/idk.git
+git push -u origin main
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from "/components/ui/card"
 import { Button } from "/components/ui/button"
