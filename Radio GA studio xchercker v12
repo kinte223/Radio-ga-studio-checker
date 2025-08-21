@@ -1,0 +1,696 @@
+import { useState, useEffect } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from "/components/ui/card"
+import { Button } from "/components/ui/button"
+import { Input } from "/components/ui/input"
+import { Label } from "/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { RadioGroup, RadioGroupItem } from "/components/ui/radio-group"
+import { Plus, Edit, Trash, AlertCircle, CheckCircle, XCircle, ArrowLeft, Home, BarChart3, Clock } from 'lucide-react'
+import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+
+interface Equipment {
+  id: string
+  name: string
+  status: 'good' | 'not-checked' | 'broken'
+  notes?: string
+}
+
+interface Studio {
+  id: string
+  name: string
+  description: string
+  equipment: Equipment[]
+  checkInterval: number // days
+  lastChecked: string | null
+}
+
+interface StudioCheck {
+  studioId: string
+  timestamp: string
+  equipmentStatus: Equipment[]
+}
+
+export default function RadioStudioMonitor() {
+  const [studios, setStudios] = useState<Studio[]>([
+    {
+      id: '1',
+      name: 'Studio A',
+      description: 'Main broadcast studio',
+      equipment: [
+        { id: '1', name: 'Microphone 1', status: 'good' },
+        { id: '2', name: 'Mixer Board', status: 'good' },
+        { id: '3', name: 'Headphones', status: 'broken', notes: 'Left ear not working' }
+      ],
+      checkInterval: 7,
+      lastChecked: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString()
+    },
+    {
+      id: '2',
+      name: 'Studio B',
+      description: 'Secondary studio for interviews',
+      equipment: [
+        { id: '4', name: 'Microphone 2', status: 'not-checked' },
+        { id: '5', name: 'Speakers', status: 'good' }
+      ],
+      checkInterval: 14,
+      lastChecked: new Date(Date.now() - 12 * 24 * 60 * 60 * 1000).toISOString()
+    },
+    {
+      id: '3',
+      name: 'Studio C',
+      description: 'Recording studio',
+      equipment: [
+        { id: '6', name: 'Microphone 3', status: 'broken', notes: 'No sound output' },
+        { id: '7', name: 'Audio Interface', status: 'good' },
+        { id: '8', name: 'Monitor Speakers', status: 'not-checked' }
+      ],
+      checkInterval: 7,
+      lastChecked: null
+    }
+  ])
+
+  const [currentView, setCurrentView] = useState<'dashboard' | 'studios' | 'equipment-check'>('dashboard')
+  const [selectedStudio, setSelectedStudio] = useState<Studio | null>(null)
+  const [editingEquipment, setEditingEquipment] = useState<Equipment[]>([])
+  const [showAddStudio, setShowAddStudio] = useState(false)
+  const [showAddEquipment, setShowAddEquipment] = useState<string | null>(null)
+  const [showEditInterval, setShowEditInterval] = useState<string | null>(null)
+  
+  const [newStudio, setNewStudio] = useState({ name: '', description: '', checkInterval: 7 })
+  const [newEquipment, setNewEquipment] = useState({ name: '' })
+
+  const addStudio = () => {
+    if (newStudio.name.trim()) {
+      setStudios([...studios, {
+        id: Date.now().toString(),
+        name: newStudio.name,
+        description: newStudio.description,
+        equipment: [],
+        checkInterval: newStudio.checkInterval,
+        lastChecked: null
+      }])
+      setNewStudio({ name: '', description: '', checkInterval: 7 })
+      setShowAddStudio(false)
+    }
+  }
+
+  const updateStudio = (studioId: string, updates: Partial<Studio>) => {
+    setStudios(studios.map(studio => 
+      studio.id === studioId ? { ...studio, ...updates } : studio
+    ))
+  }
+
+  const deleteStudio = (studioId: string) => {
+    setStudios(studios.filter(studio => studio.id !== studioId))
+  }
+
+  const addEquipment = (studioId: string) => {
+    if (newEquipment.name.trim()) {
+      setStudios(studios.map(studio => 
+        studio.id === studioId 
+          ? { ...studio, equipment: [...studio.equipment, { 
+              id: Date.now().toString(), 
+              name: newEquipment.name, 
+              status: 'not-checked' 
+            }] }
+          : studio
+      ))
+      setNewEquipment({ name: '' })
+      setShowAddEquipment(null)
+    }
+  }
+
+  const deleteEquipment = (studioId: string, equipmentId: string) => {
+    setStudios(studios.map(studio => 
+      studio.id === studioId 
+        ? { ...studio, equipment: studio.equipment.filter(eq => eq.id !== equipmentId) }
+        : studio
+    ))
+  }
+
+  const openEquipmentCheck = (studio: Studio) => {
+    setSelectedStudio(studio)
+    setEditingEquipment(JSON.parse(JSON.stringify(studio.equipment)))
+    setCurrentView('equipment-check')
+  }
+
+  const saveEquipmentStatus = () => {
+    if (selectedStudio) {
+      setStudios(studios.map(studio => 
+        studio.id === selectedStudio.id 
+          ? { ...studio, equipment: editingEquipment, lastChecked: new Date().toISOString() }
+          : studio
+      ))
+      backToStudios()
+    }
+  }
+
+  const updateEditingEquipment = (equipmentId: string, updates: Partial<Equipment>) => {
+    setEditingEquipment(editingEquipment.map(eq => 
+      eq.id === equipmentId ? { ...eq, ...updates } : eq
+    ))
+  }
+
+  const backToStudios = () => {
+    setCurrentView('dashboard')
+    setSelectedStudio(null)
+    setEditingEquipment([])
+  }
+
+  const getDaysSinceLastCheck = (lastChecked: string | null) => {
+    if (!lastChecked) return null
+    const last = new Date(lastChecked)
+    const now = new Date()
+    const diffTime = Math.abs(now.getTime() - last.getTime())
+    return Math.floor(diffTime / (1000 * 60 * 60 * 24))
+  }
+
+  const getCheckStatus = (studio: Studio) => {
+    const daysSince = getDaysSinceLastCheck(studio.lastChecked)
+    if (!daysSince) return { status: 'never', color: 'text-gray-600', days: 0 }
+    if (daysSince >= studio.checkInterval) return { status: 'overdue', color: 'text-red-600', days: daysSince }
+    if (daysSince >= studio.checkInterval * 0.8) return { status: 'due-soon', color: 'text-yellow-600', days: daysSince }
+    return { status: 'ok', color: 'text-green-600', days: daysSince }
+  }
+
+  const getStatusIcon = (status: Equipment['status']) => {
+    switch (status) {
+      case 'good':
+        return <CheckCircle className="w-5 h-5 text-green-500" />
+      case 'not-checked':
+        return <AlertCircle className="w-5 h-5 text-yellow-500" />
+      case 'broken':
+        return <XCircle className="w-5 h-5 text-red-500" />
+    }
+  }
+
+  const getStatusColor = (status: Equipment['status']) => {
+    switch (status) {
+      case 'good':
+        return 'border-green-200 bg-green-50'
+      case 'not-checked':
+        return 'border-yellow-200 bg-yellow-50'
+      case 'broken':
+        return 'border-red-200 bg-red-50'
+    }
+  }
+
+  const getStatusColorChart = (status: Equipment['status']) => {
+    switch (status) {
+      case 'good':
+        return '#22c55e'
+      case 'not-checked':
+        return '#eab308'
+      case 'broken':
+        return '#ef4444'
+    }
+  }
+
+  // Calculate dashboard metrics
+  const studiosOperational = studios.filter(studio => 
+    studio.equipment.length > 0 && 
+    studio.equipment.every(eq => eq.status === 'good')
+  ).length
+
+  const studiosNotChecked = studios.filter(studio => 
+    studio.equipment.some(eq => eq.status === 'not-checked')
+  ).length
+
+  const studiosWithIssues = studios.filter(studio => 
+    studio.equipment.some(eq => eq.status === 'broken')
+  ).length
+
+  const totalEquipment = studios.reduce((sum, studio) => sum + studio.equipment.length, 0)
+  const brokenEquipment = studios.reduce((sum, studio) => 
+    sum + studio.equipment.filter(eq => eq.status === 'broken').length, 0)
+
+  const overdueStudios = studios.filter(studio => {
+    const daysSince = getDaysSinceLastCheck(studio.lastChecked)
+    return daysSince !== null && daysSince >= studio.checkInterval
+  })
+
+  // Chart data
+  const studioStatusData = [
+    { name: 'Operational', value: studiosOperational, color: '#22c55e' },
+    { name: 'Needs Check', value: studiosNotChecked, color: '#eab308' },
+    { name: 'Has Issues', value: studiosWithIssues, color: '#ef4444' }
+  ]
+
+  const studioDetailData = studios.map(studio => ({
+    name: studio.name,
+    operational: studio.equipment.length > 0 && studio.equipment.every(eq => eq.status === 'good') ? 1 : 0,
+    needsCheck: studio.equipment.some(eq => eq.status === 'not-checked') ? 1 : 0,
+    hasIssues: studio.equipment.some(eq => eq.status === 'broken') ? 1 : 0
+  }))
+
+  // Dashboard View
+  if (currentView === 'dashboard') {
+    return (
+      <div className="min-h-screen bg-gray-50 p-4">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex justify-between items-center mb-6">
+            <h1 className="text-3xl font-bold text-gray-900">Radio Studio Dashboard</h1>
+            <div className="flex gap-2">
+              <Button onClick={() => setCurrentView('studios')}>
+                <Home className="w-4 h-4 mr-2" />
+                Manage Studios
+              </Button>
+            </div>
+          </div>
+
+          {/* Reminders Section */}
+          {overdueStudios.length > 0 && (
+            <Card className="mb-6 border-red-200 bg-red-50">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-red-800">
+                  <Clock className="w-5 h-5" />
+                  Overdue Checks ({overdueStudios.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {overdueStudios.map(studio => {
+                    const daysSince = getDaysSinceLastCheck(studio.lastChecked)
+                    return (
+                      <div key={studio.id} className="flex justify-between items-center">
+                        <span className="font-medium">{studio.name}</span>
+                        <Button 
+                          size="sm" 
+                          onClick={() => openEquipmentCheck(studio)}
+                        >
+                          Check Now ({daysSince} days overdue)
+                        </Button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Stats Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium text-gray-600">Total Studios</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-3xl font-bold">{studios.length}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium text-gray-600">Studios Operational</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-3xl font-bold text-green-600">{studiosOperational}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium text-gray-600">Studios Not Checked</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-3xl font-bold text-yellow-600">{studiosNotChecked}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium text-gray-600">Broken Equipment</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-3xl font-bold text-red-600">{brokenEquipment}</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Charts */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5" />
+                  Studio Status Overview
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={300}>
+                  <PieChart>
+                    <Pie
+                      data={studioStatusData}
+                      cx="50%"
+                      cy="50%"
+                      labelLine={false}
+                      label={({ name, value }) => `${name}: ${value}`}
+                      outerRadius={80}
+                      fill="#8884d8"
+                      dataKey="value"
+                    >
+                      {studioStatusData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Studio Status Breakdown</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={studioDetailData}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="name" />
+                    <YAxis />
+                    <Tooltip />
+                    <Bar dataKey="operational" stackId="a" fill="#22c55e" name="Operational" />
+                    <Bar dataKey="needsCheck" stackId="a" fill="#eab308" name="Needs Check" />
+                    <Bar dataKey="hasIssues" stackId="a" fill="#ef4444" name="Has Issues" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Studio Status Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {studios.map((studio) => {
+              const isOperational = studio.equipment.length > 0 && studio.equipment.every(eq => eq.status === 'good')
+              const needsCheck = studio.equipment.some(eq => eq.status === 'not-checked')
+              const hasIssues = studio.equipment.some(eq => eq.status === 'broken')
+              const checkStatus = getCheckStatus(studio)
+              
+              let statusColor = 'text-gray-600'
+              let statusText = 'Empty'
+              
+              if (isOperational) {
+                statusColor = 'text-green-600'
+                statusText = 'Operational'
+              } else if (hasIssues) {
+                statusColor = 'text-red-600'
+                statusText = 'Has Issues'
+              } else if (needsCheck) {
+                statusColor = 'text-yellow-600'
+                statusText = 'Needs Check'
+              }
+
+              return (
+                <Card key={studio.id} className="hover:shadow-lg transition-shadow">
+                  <CardHeader>
+                    <CardTitle className="text-lg">{studio.name}</CardTitle>
+                    <p className="text-sm text-gray-600">{studio.description}</p>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span>Total Equipment:</span>
+                        <span className="font-semibold">{studio.equipment.length}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span>Status:</span>
+                        <span className={`font-semibold ${statusColor}`}>{statusText}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span>Check Interval:</span>
+                        <span className="font-semibold">{studio.checkInterval} days</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span>Last Checked:</span>
+                        <span className={`font-semibold ${checkStatus.color}`}>
+                          {checkStatus.status === 'never' ? 'Never' : `${checkStatus.days} days ago`}
+                        </span>
+                      </div>
+                    </div>
+                    <Button 
+                      onClick={() => openEquipmentCheck(studio)}
+                      className="w-full mt-4"
+                    >
+                      Check Equipment
+                    </Button>
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Studios Management View
+  if (currentView === 'studios') {
+    return (
+      <div className="min-h-screen bg-gray-50 p-4">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex justify-between items-center mb-6">
+            <h1 className="text-3xl font-bold text-gray-900">Manage Studios</h1>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setCurrentView('dashboard')}>
+                <Home className="w-4 h-4 mr-2" />
+                Dashboard
+              </Button>
+            </div>
+          </div>
+
+          <div className="mb-4">
+            <Button onClick={() => setShowAddStudio(true)} className="flex items-center gap-2">
+              <Plus className="w-4 h-4" />
+              Add Studio
+            </Button>
+          </div>
+
+          {showAddStudio && (
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Add New Studio</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div>
+                    <Label>Studio Name</Label>
+                    <Input 
+                      value={newStudio.name} 
+                      onChange={(e) => setNewStudio({...newStudio, name: e.target.value})}
+                      placeholder="Enter studio name"
+                    />
+                  </div>
+                  <div>
+                    <Label>Description</Label>
+                    <Input 
+                      value={newStudio.description} 
+                      onChange={(e) => setNewStudio({...newStudio, description: e.target.value})}
+                      placeholder="Enter studio description"
+                    />
+                  </div>
+                  <div>
+                    <Label>Check Interval (days)</Label>
+                    <Input 
+                      type="number"
+                      value={newStudio.checkInterval} 
+                      onChange={(e) => setNewStudio({...newStudio, checkInterval: parseInt(e.target.value) || 7})}
+                      min="1"
+                      max="365"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button onClick={addStudio}>Add Studio</Button>
+                    <Button variant="outline" onClick={() => setShowAddStudio(false)}>Cancel</Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {studios.map((studio) => {
+              const checkStatus = getCheckStatus(studio)
+              return (
+                <Card key={studio.id} className="hover:shadow-lg transition-shadow">
+                  <CardHeader>
+                    <CardTitle className="text-xl">{studio.name}</CardTitle>
+                    <p className="text-sm text-gray-600">{studio.description}</p>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-3">
+                      <div className="text-sm text-gray-600">
+                        {studio.equipment.length} equipment items
+                      </div>
+                      <div className="text-sm">
+                        <span className="font-medium">Check Interval: </span>
+                        {studio.checkInterval} days
+                      </div>
+                      <div className="text-sm">
+                        <span className="font-medium">Last Checked: </span>
+                        <span className={checkStatus.color}>
+                          {checkStatus.status === 'never' ? 'Never' : `${checkStatus.days} days ago`}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button 
+                          onClick={() => openEquipmentCheck(studio)}
+                          className="flex-1"
+                        >
+                          Check Equipment
+                        </Button>
+                        <Button 
+                          variant="ghost" 
+                          size="sm"
+                          onClick={() => setShowEditInterval(studio.id)}
+                        >
+                          <Clock className="w-4 h-4" />
+                        </Button>
+                        <Button 
+                          variant="ghost" 
+                          size="sm"
+                          onClick={() => {
+                            setShowAddEquipment(studio.id)
+                            setNewEquipment({ name: '' })
+                          }}
+                        >
+                          <Plus className="w-4 h-4" />
+                        </Button>
+                        <Button 
+                          variant="ghost" 
+                          size="sm"
+                          onClick={() => deleteStudio(studio.id)}
+                        >
+                          <Trash className="w-4 h-4" />
+                        </Button>
+                      </div>
+                      
+                      {showEditInterval === studio.id && (
+                        <div className="flex gap-2 mt-2">
+                          <Input 
+                            type="number"
+                            value={studio.checkInterval}
+                            onChange={(e) => updateStudio(studio.id, { checkInterval: parseInt(e.target.value) || 7 })}
+                            min="1"
+                            max="365"
+                            className="w-20"
+                          />
+                          <Button size="sm" onClick={() => setShowEditInterval(null)}>Save</Button>
+                        </div>
+                      )}
+                      
+                      {showAddEquipment === studio.id && (
+                        <div className="flex gap-2 mt-2">
+                          <Input 
+                            value={newEquipment.name}
+                            onChange={(e) => setNewEquipment({ name: e.target.value })}
+                            placeholder="Equipment name"
+                            className="flex-1"
+                          />
+                          <Button size="sm" onClick={() => addEquipment(studio.id)}>Add</Button>
+                          <Button size="sm" variant="outline" onClick={() => setShowAddEquipment(null)}>Cancel</Button>
+                        </div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Equipment Check View
+  if (currentView === 'equipment-check' && selectedStudio) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-4">
+        <div className="max-w-4xl mx-auto">
+          <div className="flex items-center mb-6">
+            <Button 
+              variant="outline" 
+              onClick={backToStudios}
+              className="flex items-center gap-2 mr-4"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Dashboard
+            </Button>
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">{selectedStudio.name}</h1>
+              <p className="text-gray-600">{selectedStudio.description}</p>
+            </div>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Equipment Status Check</CardTitle>
+              <p className="text-sm text-gray-600">
+                Update the status for all equipment. Next check due in {selectedStudio.checkInterval} days.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {editingEquipment.map((equipment) => (
+                  <div 
+                    key={equipment.id} 
+                    className={`p-4 rounded-lg border ${getStatusColor(equipment.status)}`}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1">
+                        <h3 className="font-semibold text-lg mb-2 flex items-center gap-2">
+                          {getStatusIcon(equipment.status)}
+                          {equipment.name}
+                        </h3>
+                        <RadioGroup 
+                          value={equipment.status}
+                          onValueChange={(value) => updateEditingEquipment(equipment.id, { status: value as Equipment['status'] })}
+                          className="flex gap-4 mb-3"
+                        >
+                          <div className="flex items-center space-x-2">
+                            <RadioGroupItem value="good" id={`good-${equipment.id}`} />
+                            <Label htmlFor={`good-${equipment.id}`} className="cursor-pointer">Good</Label>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <RadioGroupItem value="not-checked" id={`not-checked-${equipment.id}`} />
+                            <Label htmlFor={`not-checked-${equipment.id}`} className="cursor-pointer">Not Checked</Label>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <RadioGroupItem value="broken" id={`broken-${equipment.id}`} />
+                            <Label htmlFor={`broken-${equipment.id}`} className="cursor-pointer">Broken</Label>
+                          </div>
+                        </RadioGroup>
+                        {equipment.status === 'broken' && (
+                          <div>
+                            <Label>Issue Description</Label>
+                            <Textarea 
+                              value={equipment.notes || ''}
+                              onChange={(e) => updateEditingEquipment(equipment.id, { notes: e.target.value })}
+                              placeholder="Describe what's wrong with this equipment..."
+                              rows={3}
+                              className="mt-1"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {editingEquipment.length === 0 && (
+                  <div className="text-center py-8 text-gray-500">
+                    <p>No equipment added to this studio yet.</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-6 flex gap-2">
+                <Button onClick={saveEquipmentStatus}>Save All & Return</Button>
+                <Button variant="outline" onClick={backToStudios}>Cancel</Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  return null
+}
